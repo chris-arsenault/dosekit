@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback, type FormEvent } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Routes, Route, NavLink } from "react-router-dom";
 import { useStore } from "./data/store";
-import { signIn, signOut, getSession } from "./auth";
+import { signOut, getSession } from "./auth";
+import LoginScreen from "./components/LoginScreen";
 import Today from "./views/Today";
 import Setup from "./views/Setup";
 import History from "./views/History";
@@ -54,57 +55,6 @@ export default function App() {
     return <LoginScreen onSignIn={handleSignIn} />;
   }
   return <AuthenticatedApp token={auth.token} username={auth.username} onSignOut={handleSignOut} />;
-}
-
-function LoginScreen({ onSignIn }: { onSignIn: (token: string, username: string) => void }) {
-  const [errorMessage, setErrorMessage] = useState("");
-
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const fd = new FormData(event.currentTarget);
-    setErrorMessage("");
-    try {
-      const session = await signIn(
-        String(fd.get("username") ?? ""),
-        String(fd.get("password") ?? "")
-      );
-      const payload = session.getIdToken().payload as Record<string, unknown>;
-      onSignIn(
-        session.getIdToken().getJwtToken(),
-        displayName(payload) || String(fd.get("username"))
-      );
-    } catch (error) {
-      setErrorMessage((error as Error).message || "Sign in failed");
-    }
-  };
-
-  return (
-    <div className={styles.splash}>
-      <div className={styles.splashCard}>
-        <div className={styles.splashTitle}>dosekit</div>
-        <form className={styles.loginForm} onSubmit={handleSubmit}>
-          <input
-            name="username"
-            type="text"
-            placeholder="Username"
-            required
-            autoComplete="username"
-          />
-          <input
-            name="password"
-            type="password"
-            placeholder="Password"
-            required
-            autoComplete="current-password"
-          />
-          {errorMessage && <div className={styles.loginError}>{errorMessage}</div>}
-          <button type="submit" className={shared.btnPrimary}>
-            Sign in
-          </button>
-        </form>
-      </div>
-    </div>
-  );
 }
 
 function AppContent({
