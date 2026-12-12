@@ -1,167 +1,86 @@
-import {
-  CognitoUserPool,
-  CognitoUser,
-  AuthenticationDetails,
-  CognitoUserSession,
-  type IAuthenticationCallback,
-} from "amazon-cognito-identity-js";
+import { UserManager, WebStorageStateStore, type User } from "oidc-client-ts";
 import { config } from "./config";
 
-const TOTP_ISSUER = "Dosekit";
-const TOTP_DEVICE_NAME = "Dosekit authenticator";
+// Sign-in runs on the shared Ahara pool's managed login pages, so one sign-in
+// (and its MFA) covers every Ahara app. The API's ALB rule validates the ID
+// token against the pool's issuer and JWKS.
 
-type ChallengeBase = {
-  username: string;
-  cancel: () => void;
-};
+let manager: UserManager | undefined;
 
-export type SoftwareTokenMfaChallenge = ChallengeBase & {
-  status: "softwareTokenMfaRequired";
-  confirmCode: (code: string) => Promise<CognitoUserSession>;
-};
+const siteRoot = () => `${window.location.origin}/`;
 
-export type MfaSetupChallenge = ChallengeBase & {
-  status: "mfaSetupRequired";
-  secretCode: string;
-  otpauthUri: string;
-  confirmCode: (code: string) => Promise<CognitoUserSession>;
-};
-
-export type AuthChallenge = SoftwareTokenMfaChallenge | MfaSetupChallenge;
-
-export type SignInResult = { status: "signedIn"; session: CognitoUserSession } | AuthChallenge;
-
-const getUserPool = () => {
-  if (!config.cognitoUserPoolId || !config.cognitoClientId) {
-    throw new Error("Missing Cognito configuration");
+const userManager = () => {
+  if (!config.authIssuer || !config.authDomain || !config.cognitoClientId) {
+    throw new Error("Missing sign-in configuration");
   }
-  return new CognitoUserPool({
-    UserPoolId: config.cognitoUserPoolId,
-    ClientId: config.cognitoClientId,
+  manager ??= new UserManager({
+    authority: config.authIssuer,
+    client_id: config.cognitoClientId,
+    redirect_uri: siteRoot(),
+    response_type: "code",
+    scope: "openid email profile",
+    userStore: new WebStorageStateStore({ store: window.localStorage }),
+    automaticSilentRenew: true,
   });
+  return manager;
 };
 
-const getCurrentUser = () => {
-  try {
-    return getUserPool().getCurrentUser();
-  } catch {
-    return null;
+const isSignInCallback = () => {
+  const params = new URLSearchParams(window.location.search);
+  return params.has("code") && params.has("state");
+};
+
+// Returns the stored user, renewing it through its refresh token when it has
+// expired.
+const currentUser = async (): Promise<User | null> => {
+  const users = userManager();
+  const user = await users.getUser();
+  if (!user || !user.expired) return user;
+  return users.signinSilent().catch(() => null);
+};
+
+// Finishes a redirect back from the sign-in page, then returns the signed-in
+// user.
+export const loadUser = async (): Promise<User | null> => {
+  if (isSignInCallback()) {
+    const user = await userManager().signinRedirectCallback();
+    const returnTo =
+      typeof user.state === "string" && user.state.startsWith("/") ? user.state : "/";
+    window.history.replaceState(null, "", returnTo);
+    return user;
   }
+  return currentUser();
 };
 
-export const buildTotpSetupUri = (username: string, secretCode: string) => {
-  const accountName = username.trim() || "user";
-  const label = `${encodeURIComponent(TOTP_ISSUER)}:${encodeURIComponent(accountName)}`;
-  const params = new URLSearchParams({
-    secret: secretCode.replace(/\s+/g, ""),
-    issuer: TOTP_ISSUER,
-    algorithm: "SHA1",
-    digits: "6",
-    period: "30",
+export const signIn = () =>
+  userManager().signinRedirect({
+    state: `${window.location.pathname}${window.location.search}`,
   });
-  return `otpauth://totp/${label}?${params.toString()}`;
+
+export const signOut = async () => {
+  await userManager().removeUser();
+  const logout = new URL(`https://${config.authDomain}/logout`);
+  logout.searchParams.set("client_id", config.cognitoClientId);
+  logout.searchParams.set("logout_uri", siteRoot());
+  window.location.assign(logout.toString());
 };
 
-const unsupportedChallenge = (challengeName: string) =>
-  new Error(`${challengeName} is not supported by Dosekit sign-in.`);
-
-const confirmSoftwareTokenMfa = (user: CognitoUser, code: string): Promise<CognitoUserSession> =>
-  new Promise((resolve, reject) => {
-    user.sendMFACode(
-      code,
-      {
-        onSuccess: (session) => resolve(session),
-        onFailure: (error) => reject(error),
-      },
-      "SOFTWARE_TOKEN_MFA"
-    );
-  });
-
-const confirmSoftwareTokenSetup = (user: CognitoUser, code: string): Promise<CognitoUserSession> =>
-  new Promise((resolve, reject) => {
-    user.verifySoftwareToken(code, TOTP_DEVICE_NAME, {
-      onSuccess: (session) => resolve(session),
-      onFailure: (error) => reject(error),
-    });
-  });
-
-const associateSoftwareToken = (user: CognitoUser, username: string): Promise<MfaSetupChallenge> =>
-  new Promise((resolve, reject) => {
-    user.associateSoftwareToken({
-      associateSecretCode: (secretCode) =>
-        resolve({
-          status: "mfaSetupRequired",
-          username,
-          secretCode,
-          otpauthUri: buildTotpSetupUri(username, secretCode),
-          confirmCode: (code) => confirmSoftwareTokenSetup(user, code),
-          cancel: () => user.signOut(),
-        }),
-      onFailure: (error) => reject(error),
-    });
-  });
-
-export const signIn = (username: string, password: string): Promise<SignInResult> => {
-  const authenticationDetails = new AuthenticationDetails({
-    Username: username,
-    Password: password,
-  });
-
-  const user = new CognitoUser({
-    Username: username,
-    Pool: getUserPool(),
-  });
-
-  return new Promise((resolve, reject) => {
-    const callbacks: IAuthenticationCallback = {
-      onSuccess: (session) => resolve({ status: "signedIn", session }),
-      onFailure: (error) => reject(error),
-      totpRequired: () =>
-        resolve({
-          status: "softwareTokenMfaRequired",
-          username,
-          confirmCode: (code) => confirmSoftwareTokenMfa(user, code),
-          cancel: () => user.signOut(),
-        }),
-      mfaSetup: () => {
-        associateSoftwareToken(user, username).then(resolve).catch(reject);
-      },
-      selectMFAType: () => {
-        user.sendMFASelectionAnswer("SOFTWARE_TOKEN_MFA", callbacks);
-      },
-      mfaRequired: (challengeName) => reject(unsupportedChallenge(challengeName)),
-      customChallenge: () => reject(unsupportedChallenge("CUSTOM_CHALLENGE")),
-      newPasswordRequired: () => reject(unsupportedChallenge("NEW_PASSWORD_REQUIRED")),
-    };
-
-    user.authenticateUser(authenticationDetails, {
-      ...callbacks,
-    });
-  });
+export const onUserChanged = (listener: (user: User | null) => void) => {
+  const users = userManager();
+  const loaded = (user: User) => listener(user);
+  const removed = () => listener(null);
+  users.events.addUserLoaded(loaded);
+  users.events.addUserUnloaded(removed);
+  users.events.addSilentRenewError(removed);
+  return () => {
+    users.events.removeUserLoaded(loaded);
+    users.events.removeUserUnloaded(removed);
+    users.events.removeSilentRenewError(removed);
+  };
 };
 
-export const signOut = () => {
-  const user = getCurrentUser();
-  user?.signOut();
-};
-
-export const getSession = (): Promise<CognitoUserSession | null> => {
-  const user = getCurrentUser();
-  if (!user) {
-    return Promise.resolve(null);
-  }
-  return new Promise((resolve) => {
-    user.getSession((error: Error | null, session: CognitoUserSession | null) => {
-      if (error || !session) {
-        resolve(null);
-        return;
-      }
-      resolve(session);
-    });
-  });
-};
-
+// The API receives the ID token, as it did before managed login.
 export const getToken = async (): Promise<string | null> => {
-  const session = await getSession();
-  return session?.getIdToken().getJwtToken() ?? null;
+  const user = await currentUser();
+  return user?.id_token ?? null;
 };

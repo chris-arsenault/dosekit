@@ -1,6 +1,7 @@
 type RuntimeConfig = {
   apiBaseUrl?: string;
-  cognitoUserPoolId?: string;
+  authIssuer?: string;
+  authDomain?: string;
   cognitoClientId?: string;
 };
 
@@ -15,6 +16,7 @@ const readRuntime = (value?: string) => (value && value.trim().length > 0 ? valu
 
 export const config = {
   apiBaseUrl: readRuntime(runtimeConfig?.apiBaseUrl) ?? "",
-  cognitoUserPoolId: readRuntime(runtimeConfig?.cognitoUserPoolId) ?? "",
+  authIssuer: readRuntime(runtimeConfig?.authIssuer) ?? "",
+  authDomain: readRuntime(runtimeConfig?.authDomain) ?? "",
   cognitoClientId: readRuntime(runtimeConfig?.cognitoClientId) ?? "",
 };

@@ -34,7 +34,7 @@ User (PWA) ──── HTTPS ────► API Gateway v2 (HTTP)
 
 The frontend is a mobile-first SPA designed around a 480px max-width layout with a bottom navigation bar (Today / History / Setup). It follows the same patterns as the [svap](https://github.com/chris-arsenault) project:
 
-- **Auth:** `amazon-cognito-identity-js` for Cognito login/session management. JWT tokens are stored in the Cognito SDK's local storage and refreshed automatically.
+- **Auth:** `oidc-client-ts` signs in through the shared Ahara pool's managed login pages, which handle MFA. Tokens are stored in local storage and renewed through the refresh token; the API receives the ID token.
 - **Config:** Runtime configuration injected as `window.__APP_CONFIG__` via a Terraform-generated `config.js` file. This allows the same build to work in dev (env vars) and production (runtime injection).
 - **State:** Single Zustand store (`data/store.ts`) holds today's checklist state, supplement definitions, and cycle configurations.
 - **API layer:** `data/api.ts` provides `apiGet`, `apiPost`, `apiDelete` helpers that automatically attach the JWT bearer token.

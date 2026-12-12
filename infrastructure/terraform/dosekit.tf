@@ -24,6 +24,11 @@ module "cognito" {
   source  = "git::https://github.com/chris-arsenault/ahara-tf-patterns.git//modules/cognito-app"
   name    = "dosekit-app"
   cognito = module.ctx.cognito
+
+  # Managed login: the site sends people to the pool's pages and back.
+  public_oauth_client = true
+  callback_urls       = ["https://${local.hostname}/"]
+  logout_urls         = ["https://${local.hostname}/"]
 }
 
 # ── API ─────────────────────────────────────────────────────
@@ -59,8 +64,9 @@ module "frontend" {
   site_directory = "${path.root}/../../frontend/dist"
 
   runtime_config = {
-    apiBaseUrl        = "https://${local.api_domain}"
-    cognitoUserPoolId = module.ctx.cognito_user_pool_id
-    cognitoClientId   = module.cognito.client_id
+    apiBaseUrl      = "https://${local.api_domain}"
+    authIssuer      = module.ctx.cognito_issuer
+    authDomain      = module.ctx.cognito_domain
+    cognitoClientId = module.cognito.client_id
   }
 }

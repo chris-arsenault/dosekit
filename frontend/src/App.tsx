@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { Routes, Route, NavLink } from "react-router-dom";
 import { useStore } from "./data/store";
-import { signOut, getSession } from "./auth";
+import type { User } from "oidc-client-ts";
+import { loadUser, onUserChanged, signOut } from "./auth";
 import LoginScreen from "./components/LoginScreen";
 import Today from "./views/Today";
 import Setup from "./views/Setup";
@@ -18,30 +19,34 @@ type AuthState = {
   username: string;
 };
 
+const signedOutAuth: AuthState = { status: "signedOut", token: "", username: "" };
+
+// The API receives the ID token, as it did before managed login.
+const authFor = (user: User | null): AuthState =>
+  user?.id_token
+    ? {
+        status: "signedIn",
+        token: user.id_token,
+        username: displayName(user.profile as Record<string, unknown>),
+      }
+    : signedOutAuth;
+
 export default function App() {
   const [auth, setAuth] = useState<AuthState>({ status: "loading", token: "", username: "" });
 
   useEffect(() => {
-    getSession()
-      .then((session) => {
-        if (!session) return setAuth({ status: "signedOut", token: "", username: "" });
-        const payload = session.getIdToken().payload as Record<string, unknown>;
-        setAuth({
-          status: "signedIn",
-          token: session.getIdToken().getJwtToken(),
-          username: displayName(payload),
-        });
-      })
-      .catch(() => setAuth({ status: "signedOut", token: "", username: "" }));
-  }, []);
-
-  const handleSignIn = useCallback((token: string, name: string) => {
-    setAuth({ status: "signedIn", token, username: name });
+    loadUser()
+      .then((user) => setAuth(authFor(user)))
+      .catch((error: unknown) => {
+        console.error(error);
+        setAuth(signedOutAuth);
+      });
+    return onUserChanged((user) => setAuth(authFor(user)));
   }, []);
 
   const handleSignOut = useCallback(() => {
-    signOut();
-    setAuth({ status: "signedOut", token: "", username: "" });
+    setAuth(signedOutAuth);
+    signOut().catch((error: unknown) => console.error(error));
   }, []);
 
   if (auth.status === "loading") {
@@ -52,7 +57,7 @@ export default function App() {
     );
   }
   if (auth.status === "signedOut") {
-    return <LoginScreen onSignIn={handleSignIn} />;
+    return <LoginScreen />;
   }
   return <AuthenticatedApp token={auth.token} username={auth.username} onSignOut={handleSignOut} />;
 }

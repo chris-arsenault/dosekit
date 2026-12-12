@@ -14,7 +14,7 @@ Supplement and health tracking app. Single-user, mobile-first PWA with Rust Lamb
 - **Frontend:** React 18 + Vite + TypeScript + Zustand. S3 + CloudFront hosting.
 - **Backend:** Rust (axum + lambda_http). Lambda behind the **shared ALB** with `jwt-validation`. Runs in **shared VPC** private subnets.
 - **Storage:** Shared RDS PostgreSQL 16 — per-project database `dosekit`. Migrations via platform `db-migrate` CLI.
-- **Auth:** Shared Cognito pool. Frontend uses `amazon-cognito-identity-js`. ALB validates JWT via `jwt-validation` action.
+- **Auth:** Shared Cognito pool. Frontend signs in through the pool's managed login with `oidc-client-ts` and sends the ID token. ALB validates JWT via `jwt-validation` action.
 - **Domain:** dosekit.ahara.io (frontend/CloudFront), api.dosekit.ahara.io (API/shared ALB).
 
 ## Code Layout
@@ -22,7 +22,7 @@ Supplement and health tracking app. Single-user, mobile-first PWA with Rust Lamb
 ```
 frontend/          React SPA (Vite)
   src/
-    auth.ts        Cognito auth (amazon-cognito-identity-js)
+    auth.ts        Managed-login sign-in (oidc-client-ts)
     config.ts      Runtime config (window.__APP_CONFIG__)
     data/          API client, Zustand store
     views/         Page components (Today, Setup, History)
