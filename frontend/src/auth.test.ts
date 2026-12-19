@@ -51,7 +51,7 @@ describe("managed login", () => {
 
   it("finishes the sign-in redirect and returns to the saved path", async () => {
     const { history } = browserAt("/?code=abc&state=xyz");
-    const user = { state: "/history?day=2", id_token: "id-token" };
+    const user = { state: "/history?day=2", access_token: "access-token" };
     users.signinRedirectCallback.mockResolvedValue(user);
 
     await expect(loadUser()).resolves.toBe(user);
@@ -70,15 +70,15 @@ describe("managed login", () => {
 
   it("renews an expired session through its refresh token", async () => {
     browserAt("/");
-    users.getUser.mockResolvedValue({ expired: true, id_token: "old" });
-    users.signinSilent.mockResolvedValue({ expired: false, id_token: "renewed" });
+    users.getUser.mockResolvedValue({ expired: true, access_token: "old" });
+    users.signinSilent.mockResolvedValue({ expired: false, access_token: "renewed" });
 
     await expect(getToken()).resolves.toBe("renewed");
   });
 
   it("has no token once renewal fails", async () => {
     browserAt("/");
-    users.getUser.mockResolvedValue({ expired: true, id_token: "old" });
+    users.getUser.mockResolvedValue({ expired: true, access_token: "old" });
     users.signinSilent.mockRejectedValue(new Error("invalid_grant"));
 
     await expect(getToken()).resolves.toBeNull();

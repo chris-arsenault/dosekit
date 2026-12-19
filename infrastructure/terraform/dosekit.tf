@@ -18,17 +18,14 @@ module "ctx" {
   source = "git::https://github.com/chris-arsenault/ahara-tf-patterns.git//modules/platform-context"
 }
 
-# ── Cognito client ──────────────────────────────────────────
+# ── Shared Cognito web client ───────────────────────────────
 
-module "cognito" {
-  source  = "git::https://github.com/chris-arsenault/ahara-tf-patterns.git//modules/cognito-app"
-  name    = "dosekit-app"
-  cognito = module.ctx.cognito
+data "aws_ssm_parameter" "web_client_id" {
+  name = "/ahara-auth/web-client-id"
+}
 
-  # Managed login: the site sends people to the pool's pages and back.
-  public_oauth_client = true
-  callback_urls       = ["https://${local.hostname}/"]
-  logout_urls         = ["https://${local.hostname}/"]
+locals {
+  web_client_id = nonsensitive(data.aws_ssm_parameter.web_client_id.value)
 }
 
 # ── API ─────────────────────────────────────────────────────
@@ -50,7 +47,16 @@ module "api" {
   lambdas = {
     api = {
       binary = "${path.root}/../../backend/target/lambda/dosekit/bootstrap"
-      routes = [{ priority = 201, paths = ["/*"], authenticated = true }]
+      routes = [{
+        priority      = 201
+        paths         = ["/*"]
+        authenticated = true
+        jwt_claims = [
+          { name = "client_id", values = [local.web_client_id] },
+          { name = "ahara_apps", format = "string-array", values = ["dosekit"] },
+          { name = "token_use", values = ["access"] },
+        ]
+      }]
     }
   }
 }
@@ -67,6 +73,6 @@ module "frontend" {
     apiBaseUrl      = "https://${local.api_domain}"
     authIssuer      = module.ctx.cognito_issuer
     authDomain      = module.ctx.cognito_domain
-    cognitoClientId = module.cognito.client_id
+    cognitoClientId = local.web_client_id
   }
 }

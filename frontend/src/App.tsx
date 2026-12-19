@@ -21,12 +21,12 @@ type AuthState = {
 
 const signedOutAuth: AuthState = { status: "signedOut", token: "", username: "" };
 
-// The API receives the ID token, as it did before managed login.
+// The API receives the access token so the ALB can verify `ahara_apps`.
 const authFor = (user: User | null): AuthState =>
-  user?.id_token
+  user?.access_token
     ? {
         status: "signedIn",
-        token: user.id_token,
+        token: user.access_token,
         username: displayName(user.profile as Record<string, unknown>),
       }
     : signedOutAuth;

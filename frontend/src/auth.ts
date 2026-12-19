@@ -2,8 +2,8 @@ import { UserManager, WebStorageStateStore, type User } from "oidc-client-ts";
 import { config } from "./config";
 
 // Sign-in runs on the shared Ahara pool's managed login pages, so one sign-in
-// (and its MFA) covers every Ahara app. The API's ALB rule validates the ID
-// token against the pool's issuer and JWKS.
+// (and its MFA) covers every Ahara app. The API's ALB rule validates the access
+// token against the pool's issuer, JWKS, and `ahara_apps` claim.
 
 let manager: UserManager | undefined;
 
@@ -79,8 +79,8 @@ export const onUserChanged = (listener: (user: User | null) => void) => {
   };
 };
 
-// The API receives the ID token, as it did before managed login.
+// The API receives the access token so the ALB can verify `ahara_apps`.
 export const getToken = async (): Promise<string | null> => {
   const user = await currentUser();
-  return user?.id_token ?? null;
+  return user?.access_token ?? null;
 };
